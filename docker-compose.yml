@@ -1,0 +1,165 @@
+version: "3.9"
+
+# Docker Compose orchestrates local development services.
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    # Zookeeper coordinates Kafka brokers.
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    # Kafka is the event bus used for async messaging between services.
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:0.7.2
+    depends_on:
+      - kafka
+    ports:
+      - "8085:8080"
+    # Kafka UI provides a web dashboard to inspect topics and messages.
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+
+  auth-db:
+    image: postgres:16-alpine
+    # Each service gets its own database for isolation.
+    environment:
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: auth_user
+      POSTGRES_PASSWORD: auth_password
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+
+  catalog-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: catalog_db
+      POSTGRES_USER: catalog_user
+      POSTGRES_PASSWORD: catalog_password
+    volumes:
+      - catalog-db-data:/var/lib/postgresql/data
+
+  orders-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: orders_db
+      POSTGRES_USER: orders_user
+      POSTGRES_PASSWORD: orders_password
+    volumes:
+      - orders-db-data:/var/lib/postgresql/data
+
+  notifications-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: notifications_db
+      POSTGRES_USER: notifications_user
+      POSTGRES_PASSWORD: notifications_password
+    volumes:
+      - notifications-db-data:/var/lib/postgresql/data
+
+  auth-service:
+    build: ./services/auth-service
+    environment:
+      APP_NAME: auth-service
+      DJANGO_DEBUG: "true"
+      POSTGRES_HOST: auth-db
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: auth_user
+      POSTGRES_PASSWORD: auth_password
+      KAFKA_BROKERS: kafka:9092
+      JWT_SECRET: dev-jwt-secret
+    depends_on:
+      - auth-db
+      - kafka
+    ports:
+      - "8001:8000"
+    # Run migrations then start dev server.
+    command: ["sh", "-c", "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"]
+
+  catalog-service:
+    build: ./services/catalog-service
+    environment:
+      APP_NAME: catalog-service
+      DJANGO_DEBUG: "true"
+      POSTGRES_HOST: catalog-db
+      POSTGRES_DB: catalog_db
+      POSTGRES_USER: catalog_user
+      POSTGRES_PASSWORD: catalog_password
+      KAFKA_BROKERS: kafka:9092
+    depends_on:
+      - catalog-db
+      - kafka
+    ports:
+      - "8002:8000"
+    command: ["sh", "-c", "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"]
+
+  orders-service:
+    build: ./services/orders-service
+    environment:
+      APP_NAME: orders-service
+      DJANGO_DEBUG: "true"
+      POSTGRES_HOST: orders-db
+      POSTGRES_DB: orders_db
+      POSTGRES_USER: orders_user
+      POSTGRES_PASSWORD: orders_password
+      KAFKA_BROKERS: kafka:9092
+    depends_on:
+      - orders-db
+      - kafka
+    ports:
+      - "8003:8000"
+    command: ["sh", "-c", "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"]
+
+  notifications-service:
+    build: ./services/notifications-service
+    environment:
+      APP_NAME: notifications-service
+      DJANGO_DEBUG: "true"
+      POSTGRES_HOST: notifications-db
+      POSTGRES_DB: notifications_db
+      POSTGRES_USER: notifications_user
+      POSTGRES_PASSWORD: notifications_password
+      KAFKA_BROKERS: kafka:9092
+    depends_on:
+      - notifications-db
+      - kafka
+    ports:
+      - "8004:8000"
+    command: ["sh", "-c", "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"]
+
+  gateway:
+    build: ./gateway
+    depends_on:
+      - auth-service
+      - catalog-service
+      - orders-service
+      - notifications-service
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - gateway
+    command: ["npm", "run", "dev"]
+
+volumes:
+  auth-db-data:
+  catalog-db-data:
+  orders-db-data:
+  notifications-db-data:

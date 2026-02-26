@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: notifications-db-pvc
+  namespace: org-microstack
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifications-db
+  namespace: org-microstack
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notifications-db
+  template:
+    metadata:
+      labels:
+        app: notifications-db
+    spec:
+      containers:
+        - name: notifications-db
+          image: postgres:16-alpine
+          env:
+            - name: POSTGRES_DB
+              value: notifications_db
+            - name: POSTGRES_USER
+              value: notifications_user
+            - name: POSTGRES_PASSWORD
+              value: notifications_password
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: notifications-db-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifications-db
+  namespace: org-microstack
+spec:
+  selector:
+    app: notifications-db
+  ports:
+    - port: 5432
+      targetPort: 5432

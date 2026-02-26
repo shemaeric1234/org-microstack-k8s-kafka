@@ -1,0 +1,10 @@
+version: "3.9"
+
+services:
+  kafka-ui:
+    image: provectuslabs/kafka-ui:0.7.2
+    network_mode: host
+    environment:
+      KAFKA_CLUSTERS_0_NAME: multipass-kafka
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: ${BOOTSTRAP_SERVERS}
+    restart: unless-stopped
